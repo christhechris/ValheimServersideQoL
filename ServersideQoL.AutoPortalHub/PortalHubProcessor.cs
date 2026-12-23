@@ -14,11 +14,18 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
   readonly Dictionary<ServersideQoLZDO, PortalState> _knownPortals = [];
   readonly Dictionary<ServersideQoLZDO, PlayerState> _playerStates = [];
   readonly IReadOnlyList<int> _torchPrefabs = [Prefabs.StandingIronTorch, Prefabs.StandingIronTorchBlue, Prefabs.StandingIronTorchGreen];
+  static readonly int __itemStandPrefab = "itemstand".GetStableHashCode();
   bool _hubEnabled;
   float _hubRadius;
   float _hubChebyshevDistance;
   bool _updateHub;
   int _lastHubWidth;
+  string? _lastBaysKey;
+  Config.HubLayout _layout;
+  Config.HubLighting _lighting;
+  readonly Dictionary<ServersideQoLZDO, string> _bayLabels = [];
+  /// <summary>Prefabs of the themed lights currently placed in the bays</summary>
+  readonly HashSet<int> _placedLights = [];
   Regex? _includeRegex;
   Regex? _excludeRegex;
 
@@ -38,6 +45,17 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
   {
     var changed = _hubEnabled != Config.Instance.Enabled.Value;
     _hubEnabled = Config.Instance.Enabled.Value;
+    _layout = Config.Instance.Layout.Value;
+    if (_lighting != Config.Instance.Lighting.Value)
+    {
+      _lighting = Config.Instance.Lighting.Value;
+      _lastHubWidth = 0;
+      _lastBaysKey = null;
+    }
+    // The states of the known portals are recreated below, so the hub portals have to be recreated, too
+    _updateHub = _hubEnabled && !changed;
+    Config.Instance.Advanced.ValueChanged -= OnAdvancedConfigChanged;
+    Config.Instance.Advanced.ValueChanged += OnAdvancedConfigChanged;
     _autoTag = _hubEnabled && Config.Instance.AutoNameNewPortals.Value;
 
     _knownPortals.Clear();
@@ -53,7 +71,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
         string? tag = null;
         if (!zdo.IsModCreator() && CheckFilter(tag = zdo.Vars.GetTag()))
         {
-          _knownPortals.Add(zdo, new() { Tag = tag, HubId = __portalHubIdVar.Get(zdo), AllowAllItems = zdo.Fields<TeleportWorld>().GetBool(static () => x => x.m_allowAllItems) });
+          _knownPortals.Add(zdo, new() { Tag = tag, HubId = __portalHubIdVar.Get(zdo), Position = zdo.ZDO.GetPosition(), AllowAllItems = zdo.Fields<TeleportWorld>().GetBool(static () => x => x.m_allowAllItems) });
           zdo.Destroyed += OnKnownPortalDestroyed;
         }
       }
@@ -70,6 +88,12 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
 
     if (changed || !_hubEnabled)
       UpdatePortalHub();
+  }
+
+  void OnAdvancedConfigChanged(Config.YamlConfigEntry<Config.AdvancedConfig> entry)
+  {
+    _lastBaysKey = null;
+    RequestReinitialization();
   }
 
   protected override void PreProcess(PeersEnumerable peers)
@@ -119,6 +143,13 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
     }
     else if (prefabInfo.Sign is not null && PlacedObjects.Contains(zdo))
     {
+      if (_bayLabels.TryGetValue(zdo, out var label))
+      {
+        if (zdo.Vars.GetText() != label)
+          zdo.Vars.SetText(label);
+        return default;
+      }
+
       var (portal, state) = _knownPortals.FirstOrDefault(x => x.Value.HubSign == zdo);
       if (state is not null && zdo.Vars.GetText().RemoveRichTextTags() is { } tag && state.Tag != tag)
       {
@@ -187,7 +218,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
           state.Tag = tag;
         else
         {
-          _knownPortals.Add(zdo, state = new() { Tag = tag, HubId = __portalHubIdVar.Get(zdo), AllowAllItems = zdo.Fields<TeleportWorld>().GetBool(static () => x => x.m_allowAllItems) });
+          _knownPortals.Add(zdo, state = new() { Tag = tag, HubId = __portalHubIdVar.Get(zdo), Position = zdo.ZDO.GetPosition(), AllowAllItems = zdo.Fields<TeleportWorld>().GetBool(static () => x => x.m_allowAllItems) });
           zdo.Destroyed += OnKnownPortalDestroyed;
 
           if (state.HubId is 0)
@@ -222,6 +253,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
 
   void UpdatePortalHub()
   {
+    _bayLabels.Clear();
     IReadOnlyList<PortalState> states = [];
     if (_hubEnabled && _knownPortals.Count > 0)
     {
@@ -239,9 +271,17 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
         zdo.Destroy();
       PlacedObjects.Clear();
       _lastHubWidth = 0;
+      _lastBaysKey = null;
       _hubChebyshevDistance = Mathf.Max(ZoneSystem.c_ZoneSize, 2 * _lastHubWidth * 4);
       return;
     }
+
+    if (_layout is Config.HubLayout.BiomeBays)
+    {
+      UpdateBiomeBays(states);
+      return;
+    }
+    _lastBaysKey = null;
 
     // 4*(width-1) = count -> width = count/4 + 1
     var width = Math.Max(3, Mathf.CeilToInt(states.Count / 4f + 1));
@@ -282,7 +322,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
           pos.y += 6.5f;
           PlacePiece(pos, Prefabs.GraustenFloor4x4, 0f);
           pos.y -= 2f;
-          if (i % 2 == k % 2 && i != 0 && i != width - 1 && k != 0 && k != width - 1)
+          if (HasBrazier(i, k) && i != 0 && i != width - 1 && k != 0 && k != width - 1)
           {
             PlacePiece(pos, Prefabs.HangingBrazier, 0f).Fields<Fireplace>()
               .Set(static () => x => x.m_disableCoverCheck, true)
@@ -305,6 +345,219 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
 
     if (statesEnumerator.MoveNext())
       throw new Exception("Algorithm failed to place all portals");
+  }
+
+  bool HasBrazier(int i, int k) => _lighting switch
+  {
+    Config.HubLighting.Braziers => i % 2 == k % 2,
+    Config.HubLighting.None => false,
+    _ => i % 3 is 1 && k % 3 is 1
+  };
+
+  void PlaceLight(Vector3 pos, int prefab, float rot)
+  {
+    var light = PlacePiece(pos, prefab, rot);
+    if (ZNetScene.instance.GetPrefab(prefab).GetComponent<Fireplace>() is null)
+      return;
+    light.Fields<Fireplace>()
+      .Set(static () => x => x.m_disableCoverCheck, true)
+      .Set(static () => x => x.m_infiniteFuel, true);
+  }
+
+  void UpdateBiomeBays(IReadOnlyList<PortalState> states)
+  {
+    _lastHubWidth = 0;
+
+    var cfg = Config.Instance.Advanced.Value.BiomeBays;
+    var mainFilters = Config.Instance.MainPortals.Value
+      .Split([','], StringSplitOptions.RemoveEmptyEntries)
+      .Select(static x => x.Trim())
+      .Where(static x => x.Length > 0)
+      .Select(static x => new Regex(ConvertToRegexPattern(x)))
+      .ToList();
+    var mainPortals = states.Where(x => mainFilters.Any(y => y.IsMatch(x.Tag))).Take(BiomeBaysLayout.MaxMainPortals).ToList();
+    var bays = GetBays([.. states.Except(mainPortals)], cfg);
+    var layout = new BiomeBaysLayout([.. bays.Select(static x => x.Portals.Count)], mainPortals.Count);
+    _hubChebyshevDistance = Mathf.Max(ZoneSystem.c_ZoneSize, 2 * layout.Extent);
+
+    // The rooms only depend on the order and depth of the bays
+    var key = string.Join("|", bays.Select(static x => $"{x.Name}:{BiomeBaysLayout.GetDepth(x.Portals.Count)}").Prepend($"{mainPortals.Count}"));
+    if (key == _lastBaysKey && !_placedLights.Contains(Prefabs.HangingBrazier))
+    {
+      var objects = PlacedObjects
+          .Where(x => x.ZDO.GetPrefab() is var prefab && (prefab == Prefabs.PortalWood || prefab == Prefabs.Portal || prefab == Prefabs.Sign || prefab == __itemStandPrefab || _torchPrefabs.Contains(prefab) || _placedLights.Contains(prefab)))
+          .ToList();
+      foreach (var zdo in objects)
+        DestroyObject(zdo);
+    }
+    else
+    {
+      _lastBaysKey = key;
+      foreach (var zdo in PlacedObjects)
+        zdo.Destroy();
+      PlacedObjects.Clear();
+
+      foreach (var pos in layout.Floors)
+        PlacePiece(_offset + pos, Prefabs.GraustenFloor4x4, 0f);
+      foreach (var wall in layout.Walls)
+        PlacePiece(_offset + wall.Position, Prefabs.GraustenWall4x2, wall.Rotation);
+      if (_lighting is not Config.HubLighting.None)
+      {
+        for (int i = 0; i < layout.HallBraziers.Count; i++)
+        {
+          if (_lighting is Config.HubLighting.Braziers || i % 2 is 0)
+            PlaceLight(_offset + layout.HallBraziers[i], Prefabs.HangingBrazier, 0f);
+        }
+      }
+      if (_lighting is Config.HubLighting.Braziers)
+      {
+        foreach (var pos in layout.BayBraziers)
+          PlaceLight(_offset + pos, Prefabs.HangingBrazier, 0f);
+      }
+    }
+
+    var mainBays = layout.MainBays.Select((x, i) => (
+      Bay: new BayContent(cfg.MainBay.Name, cfg.MainBay, [.. mainPortals.Skip(layout.MainBays.Take(i).Sum(static x => x.Portals.Count)).Take(x.Portals.Count)]),
+      Layout: x));
+    _placedLights.Clear();
+    foreach (var (bay, bayLayout) in bays.Zip(layout.Bays, static (x, y) => (x, y)).Concat(mainBays))
+    {
+      PlaceLabel(bay.Name, bay.Theme.Color, bayLayout.Label, cfg);
+
+      if (_lighting is Config.HubLighting.BiomeThemed && GetLight(bay.Theme.Light) is not 0 and var light)
+      {
+        _placedLights.Add(light);
+        foreach (var slot in bayLayout.Lights)
+          PlaceLight(_offset + slot.Position with { y = bay.Theme.LightHeight }, light, slot.Rotation);
+      }
+
+      var item = GetDisplayItem(bay.Theme.Item);
+      foreach (var stand in bayLayout.LabelItems)
+        PlaceItemStand(_offset + stand.Position, stand.Rotation, item);
+
+      foreach (var (state, slot) in bay.Portals.Zip(bayLayout.Portals, static (x, y) => (x, y)))
+      {
+        const float SignDistance = 0.25f;
+        var pos = _offset + slot.Position;
+        PlacePortal(state, pos, slot.Rotation, SignDistance);
+        if (cfg.ItemVerticalOffset > 0)
+        {
+          pos -= Quaternion.Euler(0, slot.Rotation, 0) * Vector3.forward * SignDistance;
+          pos.y += cfg.ItemVerticalOffset;
+          PlaceItemStand(pos, slot.Rotation, item);
+        }
+      }
+    }
+  }
+
+  /// <summary>
+  /// The text area of a sign is only wide enough for a few large letters and wraps longer text.
+  /// The label is therefore spread over multiple signs next to each other, using a fixed width for each letter to align them.
+  /// </summary>
+  void PlaceLabel(string text, string color, BiomeBaysLayout.Placement placement, Config.BiomeBaysConfig cfg)
+  {
+    // Size of one unit of the text of a sign in meters
+    const float TextScale = 0.05f;
+    // Width of the text area of a sign in text units
+    const float TextWidth = 17.29f;
+    // Upper limit for the width of a letter relative to the font size
+    const float MaxLetterWidth = 0.65f;
+
+    var fontSize = Math.Max(1, cfg.LabelFontSize);
+    var letterSpacing = fontSize * Mathf.Clamp(cfg.LabelLetterSpacing, 0.1f, 2);
+    var lettersPerSign = Math.Max(1, (int)((TextWidth - fontSize * MaxLetterWidth) / letterSpacing) + 1);
+
+    // Reading direction, as seen by someone looking at the front of the sign
+    var direction = Quaternion.Euler(0, placement.Rotation, 0) * Vector3.left;
+    var firstOffset = (TextWidth - text.Length * letterSpacing) / 2;
+    for (int i = 0; i < text.Length; i += lettersPerSign)
+    {
+      var letters = text.Substring(i, Math.Min(lettersPerSign, text.Length - i));
+      if (string.IsNullOrWhiteSpace(letters))
+        continue;
+      var pos = _offset + placement.Position + direction * ((firstOffset + i * letterSpacing) * TextScale);
+      var label = Invariant($"<align=left><voffset={-cfg.LabelTextOffset / TextScale:0.##}><size={fontSize:0.##}><mspace={letterSpacing:0.##}><color={color}><b>{letters}");
+      var sign = PlacePiece(pos, Prefabs.Sign, placement.Rotation);
+      sign.Vars.SetText(label);
+      _bayLabels.Add(sign, label);
+    }
+  }
+
+  static List<BayContent> GetBays(IReadOnlyList<PortalState> states, Config.BiomeBaysConfig cfg)
+  {
+    var specialBays = cfg.SpecialBays
+      .Select(static x => (Content: new BayContent(x.Name, x, []), Filters: x.Tags.Select(static x => new Regex(ConvertToRegexPattern(x))).ToList()))
+      .ToList();
+    var biomeBays = new List<(Heightmap.Biome Biome, BayContent Content)>();
+    foreach (var bay in cfg.BiomeBays)
+    {
+      if (Enum.TryParse<Heightmap.Biome>(bay.Biome, true, out var biome) && !biomeBays.Any(x => x.Biome == biome))
+        biomeBays.Add((biome, new(GetBiomeName(biome), bay, [])));
+    }
+
+    foreach (var state in states)
+    {
+      var content = specialBays.FirstOrDefault(x => x.Filters.Any(x => x.IsMatch(state.Tag))).Content;
+      if (content is null)
+      {
+        var biome = WorldGenerator.instance.GetBiome(state.Position);
+        content = biomeBays.FirstOrDefault(x => x.Biome == biome).Content;
+        if (content is null)
+          biomeBays.Add((biome, content = new(GetBiomeName(biome), new(), [])));
+      }
+      content.Portals.Add(state);
+    }
+
+    var maxPortals = Math.Max(2, cfg.MaxPortalsPerBay);
+    var result = new List<BayContent>();
+    foreach (var bay in specialBays.Select(static x => x.Content).Concat(biomeBays.Select(static x => x.Content)))
+    {
+      if (bay.Portals.Count <= maxPortals)
+      {
+        if (bay.Portals.Count > 0)
+          result.Add(bay);
+        continue;
+      }
+      for (int i = 0; i * maxPortals < bay.Portals.Count; i++)
+        result.Add(bay with { Name = $"{bay.Name} {i + 1}", Portals = [.. bay.Portals.Skip(i * maxPortals).Take(maxPortals)] });
+    }
+    return result;
+
+    static string GetBiomeName(Heightmap.Biome biome) => Localization.instance.Localize($"$biome_{biome.ToString().ToLowerInvariant()}");
+  }
+
+  /// <returns>Hash of the item prefab or 0 if the item can't be displayed</returns>
+  int GetDisplayItem(string name)
+  {
+    if (string.IsNullOrEmpty(name))
+      return 0;
+    var hash = name.GetStableHashCode();
+    if (ObjectDB.instance.GetItemPrefab(hash) is { } prefab && ItemStand.GetAttachPrefab(prefab) is not null)
+      return hash;
+    Logger.LogWarning($"Item {name} does not exist or can't be displayed on an item stand");
+    return 0;
+  }
+
+  /// <returns>Hash of the prefab or 0 if it can't be placed</returns>
+  int GetLight(string name)
+  {
+    if (string.IsNullOrEmpty(name))
+      return 0;
+    var hash = name.GetStableHashCode();
+    if (ZNetScene.instance.GetPrefab(hash) is { } prefab && prefab.GetComponent<Piece>() is not null && prefab.GetComponent<WearNTear>() is not null)
+      return hash;
+    Logger.LogWarning($"Light {name} does not exist or can't be placed");
+    return 0;
+  }
+
+  void PlaceItemStand(Vector3 pos, float rot, int item)
+  {
+    if (item is 0)
+      return;
+    var stand = PlacePiece(pos, __itemStandPrefab, rot);
+    // Prevent players from taking the item
+    stand.Fields<ItemStand>().Set(static () => x => x.m_canBeRemoved, false);
+    stand.ZDO.Set(ZDOVars.s_item, item);
   }
 
   IReadOnlyList<int> GetTorches(int hubId)
@@ -330,6 +583,32 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
     for (int k = 0; k < torches.Count; k++)
       torches[k] = _torchPrefabs[torches[k]];
     return torches;
+  }
+
+  /// <param name="signDistance">Distance of the sign and torches behind the portal</param>
+  void PlacePortal(PortalState state, Vector3 pos, float rot, float signDistance)
+  {
+    const float TorchDistance = 0.25f;
+
+    var rotation = Quaternion.Euler(0, rot, 0);
+    var ofsY = state.AllowAllItems ? -0.25f : 0f;
+    state.HubPortal = PlacePiece(pos with { y = pos.y + ofsY }, state.AllowAllItems ? Prefabs.Portal : Prefabs.PortalWood, rot);
+    state.HubPortal.Fields<TeleportWorld>().Set(static () => x => x.m_allowAllItems, true);
+    state.HubPortal.Vars.SetTag(state.Tag);
+
+    pos -= rotation * Vector3.forward * signDistance;
+    state.HubSign = PlacePiece(pos with { y = pos.y + Config.Instance.Advanced.Value.SignVerticalOffset }, Prefabs.Sign, rot);
+    state.HubSign.Vars.SetText($"<color=white>{state.Tag}");
+
+    pos.y += 0.5f;
+    var torches = Config.Instance.PortalTorches.Value ? GetTorches(state.HubId) : [];
+    for (var i = 0; i < torches.Count; i++)
+    {
+      var offset = (i - (torches.Count - 1) / 2f) * TorchDistance;
+      PlacePiece(pos + rotation * Vector3.right * offset, torches[i], rot).Fields<Fireplace>()
+        .Set(static () => x => x.m_infiniteFuel, true)
+        .Set(static () => x => x.m_disableCoverCheck, true);
+    }
   }
 
   void PlacePortalAndWalls(int i, int k, int width, bool updatePortalsOnly, IEnumerator<PortalState> statesEnumerator, Func<int, int, bool> placePortal)
@@ -377,53 +656,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
       pos.x += i is 0 ? -1.5f : 1.5f;
 
     if (placePortal(i, k) && statesEnumerator.MoveNext())
-    {
-      var state = statesEnumerator.Current;
-      var ofsY = state.AllowAllItems ? -0.25f : 0f;
-      pos.y += ofsY;
-      state.HubPortal = PlacePiece(pos, state.AllowAllItems ? Prefabs.Portal : Prefabs.PortalWood, rot);
-      pos.y -= ofsY;
-      state.HubPortal.Fields<TeleportWorld>().Set(static () => x => x.m_allowAllItems, true);
-      state.HubPortal.Vars.SetTag(state.Tag);
-
-      if (iIsEdge && kIsEdge)
-      {
-        pos.z += (k is 0 ? -0.25f : 0.25f) * Mathf.Sqrt(2);
-        pos.x += (i is 0 ? -0.25f : 0.25f) * Mathf.Sqrt(2);
-      }
-      else if (!iIsEdge)
-        pos.z += k is 0 ? -0.25f : 0.25f;
-      else if (!kIsEdge)
-        pos.x += i is 0 ? -0.25f : 0.25f;
-
-      pos.y += Config.Instance.Advanced.Value.SignVerticalOffset;
-      state.HubSign = PlacePiece(pos, Prefabs.Sign, rot);
-      state.HubSign.Vars.SetText($"<color=white>{state.Tag}");
-
-      if (GetTorches(state.HubId) is { Count: > 0 } torches)
-      {
-        pos.y -= Config.Instance.Advanced.Value.SignVerticalOffset - 0.5f;
-        var p = pos;
-        var d = iIsEdge && kIsEdge ? 0.25f / Mathf.Sqrt(2) : 0.25f;
-        for (var j = 0; j < torches.Count; j++)
-        {
-          pos = p;
-          var dx = (j - (torches.Count - 1) / 2f) * d;
-          if (iIsEdge && kIsEdge)
-          {
-            pos.x += k is 0 ? dx : -dx;
-            pos.z += i is 0 ? -dx : dx;
-          }
-          else if (!iIsEdge)
-            pos.x += k is 0 ? dx : -dx;
-          else if (!kIsEdge)
-            pos.z += i is 0 ? -dx : dx;
-          PlacePiece(pos, torches[j], rot).Fields<Fireplace>()
-              .Set(static () => x => x.m_infiniteFuel, true)
-              .Set(static () => x => x.m_disableCoverCheck, true);
-        }
-      }
-    }
+      PlacePortal(statesEnumerator.Current, pos, rot, iIsEdge && kIsEdge ? 0.5f : 0.25f);
 
     if (updatePortalsOnly)
       return;
@@ -463,9 +696,12 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
     public required string Tag { get; set; }
     public required int HubId { get; set; }
     public required bool AllowAllItems { get; init; }
+    public required Vector3 Position { get; init; }
     public ServersideQoLZDO? HubPortal { get; set; }
     public ServersideQoLZDO? HubSign { get; set; }
   }
+
+  sealed record BayContent(string Name, Config.BayTheme Theme, List<PortalState> Portals);
 
   sealed class PlayerState
   {

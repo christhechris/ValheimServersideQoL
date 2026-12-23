@@ -1,3 +1,9 @@
+### Unreleased
+- Added option `Layout` with the new portal hub layout `BiomeBays`: a central hall with a labeled bay for each biome and special bays for merchants, routes and mining. Bays, tags, colors and displayed items can be changed in `ArgusMagnus.{PluginName}.Advanced.yml`
+- Added option `MainPortals` to place portals in the center of the portal hub (`BiomeBays` only)
+- Added options `Lighting` and `PortalTorches` to change or reduce the lights in the portal hub
+- Fixed renaming portals in the hub not working after a config change until the hub was updated
+
 ### v2.6.1
 - Minor fixes
 
