@@ -48,11 +48,14 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     "The areas of other find signs within this distance are also searched");
   public ConfigEntry<float> FindSignResultDuration { get; } = BindEx(cfg, 30f,
     "Time in seconds after which search results are removed from a find sign");
+  public ConfigEntry<float> FindSignHighlightDuration { get; } = BindEx(cfg, 15f,
+    "Time in seconds for which containers with a searched item are highlighted. During this time their signs show the found items in alternating colors");
   public ConfigEntry<string> FindSignEffect { get; } = BindEx(cfg, "fx_Potion_frostresist",
     "Prefab name of the effect used to highlight containers. Leave empty to only show the text");
   public ConfigEntry<bool> FindSignTidy { get; } = BindEx(cfg, true, """
-    True to allow players to write 'tidy' on a find sign.
-    After confirmation, stackable items found in several containers of the area are moved to the container which has the most of them.
+    True to allow players to write 'tidy' or 'tidy <item name>' on a find sign.
+    The signs of the affected containers show what will be moved. After confirmation, stackable items found in several containers of the area are moved to the container which has the most of them.
+    'tidyall' does the same across the areas of all find signs in search range.
     Containers with an auto pickup range of 0 are ignored.
     """);
 
@@ -137,7 +140,7 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
       [PrefabNames.Incinerator] = new(float.NaN, float.NaN, 0.1f, float.NaN, 1.75f, float.NaN)
     };
 
-    [YamlMember(Alias = "ItemGroups", Description = "Groups for chest sign titles. Entries are prefab names, patterns with * or type:<ItemType>.\nExact names take precedence over patterns, patterns over types.")]
+    [YamlMember(Alias = "ItemGroups", Description = "Groups for chest sign titles. Entries are prefab names, patterns with * or type:<ItemType>.\nExact names take precedence over patterns, patterns over types.\nA group can be divided by writing 'Group/Subgroup'. The subgroup is shown if it makes up most of the content, otherwise the group.")]
     Dictionary<string, List<string>> ItemGroupsYaml { get; init; } = new()
     {
       ["Casts & Moulds"] = ["Mold*", "Armor*Uncooked", "*GoldUncooked", "GenericMoldUncooked", "Staff*Uncooked"],
@@ -147,10 +150,18 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
       ["Fuel"] = ["Coal", "Resin", "Tar", "CharcoalResin", "FrozenFuel", "MemorialCoal"],
       ["Hides"] = ["*Hide", "*Pelt", "LeatherScraps", "Leatherstraps", "SerpentScale", "BonemawSerpentScale", "WolfHairBundle", "ElakingHairBundle", "Carapace"],
       ["Cloth"] = ["Flax", "LinenThread", "Jute*", "NornThread"],
-      ["Creature Parts"] = ["BoneFragments", "WitheredBone", "Charred*", "Asksvin*", "AskBladder", "WolfFang", "WolfClaw", "MoleClaws", "Needle", "Feathers", "CelestialFeather",
-        "Chitin", "Mandible", "Bilebag", "HardAntler", "GreydwarfEye", "Ooze", "OozeMork", "Guck", "Bloodbag", "Entrails", "Ectoplasm", "Voidplasm", "BjornPaw",
-        "UndeadBjornRibcage", "BonemawSerpentTooth", "Morgen*", "MooseSinew", "YmirRemains", "QueenBee"],
-      ["Magic"] = ["SurtlingCore", "BlackCore", "MoltenCore", "FrostCore", "ShieldCore", "Eitr", "Sap", "Softtissue", "Wisp", "Thunderstone", "Orb*", "ProustitePowder", "FaderEmber"],
+      ["Creature Parts/Meadows Parts"] = ["Feathers", "HardAntler", "QueenBee"],
+      ["Creature Parts/Forest Parts"] = ["GreydwarfEye", "BoneFragments", "Ectoplasm", "BjornPaw"],
+      ["Creature Parts/Swamp Parts"] = ["Entrails", "Ooze", "Guck", "Bloodbag", "WitheredBone"],
+      ["Creature Parts/Ocean Parts"] = ["Chitin"],
+      ["Creature Parts/Mountain Parts"] = ["WolfFang", "WolfClaw"],
+      ["Creature Parts/Plains Parts"] = ["Needle", "UndeadBjornRibcage"],
+      ["Creature Parts/Mistlands Parts"] = ["Mandible", "Bilebag"],
+      ["Creature Parts/Ashlands Parts"] = ["Charred*", "Asksvin*", "AskBladder", "BonemawSerpentTooth", "Morgen*", "CelestialFeather"],
+      ["Creature Parts/Deep North Parts"] = ["MoleClaws", "MooseSinew", "OozeMork"],
+      ["Creature Parts"] = ["YmirRemains", "Voidplasm"],
+      ["Cores"] = ["SurtlingCore", "BlackCore", "MoltenCore", "FrostCore", "ShieldCore"],
+      ["Magic"] = ["Eitr", "Sap", "Softtissue", "Wisp", "Thunderstone", "Orb*", "ProustitePowder", "FaderEmber"],
       ["Components"] = ["BarrelRings", "SharpeningStone", "CandleWick", "MechanicalSpring", "DvergrNeedle", "CeramicPlate", "Hook", "ScytheHandle", "BlobVial", "Fireworks*", "Ironpit"],
       ["Raw Meat"] = ["*Meat", "NeckTail", "FishRaw", "FishAnglerRaw", "SealBlubber"],
       ["Seeds"] = ["*Seeds", "FirCone*", "PineCone", "Acorn", "AncientSeed"],

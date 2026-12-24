@@ -51,23 +51,30 @@ public sealed class ItemGrouping
   /// <summary>
   /// Title for a container, given the group of the item in each used slot:
   /// one group if it makes up most of the content, two if they do so together, <paramref name="mixed"/> otherwise.
+  /// For groups of the form 'Group/Subgroup' the subgroup is used if it makes up most of the content on its own.
   /// </summary>
   public static string GetTitle(IReadOnlyCollection<string?> groups, string mixed)
   {
     if (groups.Count is 0)
       return "";
 
-    var ranked = groups
-      .Where(static x => x is not null)
-      .GroupBy(static x => x!, static (k, g) => (Name: k, Count: g.Count()))
-      .OrderByDescending(static x => x.Count)
-      .ThenBy(static x => x.Name, StringComparer.Ordinal)
-      .ToList();
+    const float SingleShare = 0.6f;
+    const float PairShare = 0.75f;
 
-    if (ranked.Count > 0 && ranked[0].Count >= 0.6f * groups.Count)
-      return ranked[0].Name;
-    if (ranked.Count > 1 && ranked[0].Count + ranked[1].Count >= 0.75f * groups.Count)
-      return $"{ranked[0].Name} & {ranked[1].Name}";
+    if (Rank(static x => x[(x.LastIndexOf('/') + 1)..]) is [var sub, ..] && sub.Count >= SingleShare * groups.Count)
+      return sub.Name;
+
+    var ranked = Rank(static x => x.Split('/')[0]);
+    if (ranked is [var first, ..] && first.Count >= SingleShare * groups.Count)
+      return first.Name;
+    if (ranked is [var a, var b, ..] && a.Count + b.Count >= PairShare * groups.Count)
+      return $"{a.Name} & {b.Name}";
     return mixed;
+
+    List<(string Name, int Count)> Rank(Func<string, string> getName) => [.. groups
+      .Where(static x => x is not null)
+      .GroupBy(x => getName(x!), static (k, g) => (Name: k, Count: g.Count()))
+      .OrderByDescending(static x => x.Count)
+      .ThenBy(static x => x.Name, StringComparer.Ordinal)];
   }
 }

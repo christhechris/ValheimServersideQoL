@@ -17,8 +17,9 @@
 |FindSignAreaRange|32||Max distance between a find sign and the containers belonging to it|
 |FindSignSearchRange|64||The areas of other find signs within this distance are also searched|
 |FindSignResultDuration|30||Time in seconds after which search results are removed from a find sign|
+|FindSignHighlightDuration|15||Time in seconds for which containers with a searched item are highlighted. During this time their signs show the found items in alternating colors|
 |FindSignEffect|fx_Potion_frostresist||Prefab name of the effect used to highlight containers. Leave empty to only show the text|
-|FindSignTidy|true|True/False|True to allow players to write 'tidy' on a find sign.<br>After confirmation, stackable items found in several containers of the area are moved to the container which has the most of them.<br>Containers with an auto pickup range of 0 are ignored.|
+|FindSignTidy|true|True/False|True to allow players to write 'tidy' or 'tidy <item name>' on a find sign.<br>The signs of the affected containers show what will be moved. After confirmation, stackable items found in several containers of the area are moved to the container which has the most of them.<br>'tidyall' does the same across the areas of all find signs in search range.<br>Containers with an auto pickup range of 0 are ignored.|
 |WoodChestSigns|None|Left, Right, Front, Back, TopLongitudinal, TopLateral|Options to automatically put signs on wood chests|
 |ReinforcedChestSigns|None|Left, Right, Front, Back, TopLongitudinal, TopLateral|Options to automatically put signs on reinforced chests|
 |BlackmetalChestSigns|None|Left, Right, Front, Back, TopLongitudinal, TopLateral|Options to automatically put signs on blackmetal chests|

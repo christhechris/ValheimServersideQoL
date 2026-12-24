@@ -1,5 +1,5 @@
 ### Unreleased
-- Added find signs, which highlight the containers holding an item and can consolidate items spread over several containers (`FindSign*` options)
+- Added find signs, which highlight the containers holding an item and can consolidate items spread over several containers, per area (`tidy`) or across areas (`tidyall`) (`FindSign*` options)
 - Added option `ChestSignsGroupTitles` to show what kind of items a chest contains
 - `ChestSignsContentListNameRest` can show the number of item types which are not listed
 

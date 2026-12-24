@@ -46,6 +46,44 @@ static class ItemTidying
     return result;
   }
 
+  /// <summary>
+  /// Tries the moves on copies of the inventories.
+  /// </summary>
+  /// <returns>The moves for which there is enough room, in the order in which they have to be executed</returns>
+  public static List<Move<T>> Simulate<T>(IReadOnlyList<Move<T>> moves, Func<T, Inventory> getInventory)
+    where T : notnull
+  {
+    Dictionary<T, Inventory> copies = [];
+    Inventory GetCopy(T container)
+    {
+      if (!copies.TryGetValue(container, out var copy))
+      {
+        var inventory = getInventory(container);
+        copies.Add(container, copy = new("", null, inventory.GetWidth(), inventory.GetHeight()));
+        copy.m_inventory.AddRange(inventory.m_inventory.Select(static x => x.Clone()));
+      }
+      return copy;
+    }
+
+    List<Move<T>> result = [];
+    var pending = moves.ToList();
+    int count;
+    do
+    {
+      // each move might free up space for others
+      count = result.Count;
+      pending.RemoveAll(move =>
+      {
+        var amount = TryMove(GetCopy(move.From), GetCopy(move.To), move.Key);
+        if (amount is 0)
+          return false;
+        result.Add(move with { Amount = amount });
+        return true;
+      });
+    } while (result.Count > count);
+    return result;
+  }
+
   static int GetFreeSpace(Inventory inventory, Key key, int maxStackSize)
   {
     var free = Math.Max(0, inventory.GetWidth() * inventory.GetHeight() - inventory.m_inventory.Count) * maxStackSize;

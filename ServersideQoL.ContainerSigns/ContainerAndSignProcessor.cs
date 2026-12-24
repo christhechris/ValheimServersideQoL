@@ -40,8 +40,52 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
 
   internal bool IsConnectedToContainer(ServersideQoLZDO sign) => _chestsBySigns.ContainsKey(sign);
 
+  /// <summary>
+  /// Texts temporarily shown on the signs of a chest. They are never stored in the chest itself,
+  /// so the regular text can always be restored.
+  /// </summary>
+  readonly Dictionary<ServersideQoLZDO, (object Owner, string Text)> _temporaryTexts = [];
+
+  IEnumerable<ServersideQoLZDO> GetSigns(ServersideQoLZDO chest)
+  {
+    foreach (var dict in (IEnumerable<Dictionary<ServersideQoLZDO, List<ServersideQoLZDO>>>)[_signsByChests, _userSignsByChests])
+    {
+      if (dict.TryGetValue(chest, out var signs))
+      {
+        foreach (var sign in signs)
+          yield return sign;
+      }
+    }
+  }
+
+  internal void ShowTemporaryText(ServersideQoLZDO chest, object owner, string text)
+  {
+    _temporaryTexts[chest] = (owner, text);
+    foreach (var sign in GetSigns(chest))
+      sign.Vars.SetText(text);
+  }
+
+  internal void RemoveTemporaryTexts(object owner)
+  {
+    foreach (var chest in _temporaryTexts.Where(x => ReferenceEquals(x.Value.Owner, owner)).Select(static x => x.Key).ToList())
+    {
+      _temporaryTexts.Remove(chest);
+      if (!chest.ZDO.IsValid())
+        continue;
+      var text = chest.Vars.GetText(Config.Instance.ChestSignsDefaultText.Value);
+      foreach (var sign in GetSigns(chest))
+      {
+        sign.Vars.SetText(text);
+        ScheduleReprocessing(sign); // the content might have changed in the meantime
+      }
+    }
+  }
+
+  static string RemoveTags(string text) => Regex.Replace(text, "<[^>]*>", "");
+
   protected override void Initialize()
   {
+    _temporaryTexts.Clear();
     foreach (var zdo in _chestsBySigns.Keys)
     {
       zdo.Destroyed -= OnAutoSignDestroyed;
@@ -242,6 +286,15 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
 
       text ??= zdo.Vars.GetText();
       newText ??= text;
+
+      if (_temporaryTexts.TryGetValue(chest, out var temporary))
+      {
+        // Edits are discarded, as they would be based on the temporary text. Other mods may add tags.
+        if (RemoveTags(text) != RemoveTags(temporary.Text))
+          zdo.Vars.SetText(temporary.Text);
+        return default;
+      }
+
       ContainerState? containerState = null;
       if (_chestAutoStorePickupRangeRegex is not null && Config.Instance is { AutoStorePickup: true, AutoStorePickupMaxRange: { } autoPickupMaxRange, AutoStorePickupRangeSignPrefix.Value: { } autoPickupPrefix })
       {
@@ -370,11 +423,12 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
     text = _contentListRegex2.Replace(text, "");
     foreach (var regex in (IEnumerable<Regex?>)[_chestAutoStorePickupRangeRegex, _chestAutoProcessFeedRangeRegex, _chestTameAssistFeedRangeRegex])
       text = regex?.Replace(text, "") ?? text;
-    return !string.IsNullOrWhiteSpace(Regex.Replace(text, "<[^>]*>", ""));
+    return !string.IsNullOrWhiteSpace(RemoveTags(text));
   }
 
   void OnChestDestroyed(ServersideQoLZDO zdo)
   {
+    _temporaryTexts.Remove(zdo);
     if (_signsByChests.Remove(zdo, out var signs))
       DestroyAutoSigns(signs);
     if (_userSignsByChests.Remove(zdo, out signs))
@@ -434,6 +488,9 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
       _chestDataRevisions[zdo] = dataRevision;
     else
       return;
+
+    if (_temporaryTexts.ContainsKey(zdo))
+      return; // updated once the temporary text is removed
 
     var text = zdo.Vars.GetText();
     foreach (var sign in signs)
