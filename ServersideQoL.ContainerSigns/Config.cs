@@ -9,7 +9,7 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
   public override ConfigEntry<bool> Enabled { get; } = BindEx(cfg, true,
     "Enables/disables the entire mod");
 
-  const string DefaultPlaceholderString = "•";
+  internal const string DefaultPlaceholderString = "•";
   public ConfigEntry<string> SignConnectText { get; } = BindEx(cfg, DefaultPlaceholderString,
     "If a sign text is set to this value, the sign is connected to the closest container");
   public ConfigEntry<string> ChestSignsDefaultText { get; } = BindEx(cfg, DefaultPlaceholderString, "Default text for chest signs");
@@ -20,10 +20,41 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
   public ConfigEntry<string> ChestSignsContentListSeparator { get; } = BindEx(cfg, "<br>",
     "Separator to use for content lists on chest signs");
   public ConfigEntry<string> ChestSignsContentListNameRest { get; } = BindEx(cfg, "Other",
-    "Text to show for the entry summarizing the rest of the items");
+    "Text to show for the entry summarizing the rest of the items. If it contains '{0}', that is replaced by the number of item types not shown and the total number of items is omitted, e.g. '+{0} more'");
   public ConfigEntry<string> ChestSignsContentListEntryFormat { get; } = BindEx(cfg, "{0} {1}",
     $"Format string for entries in the content list, the first argument is the name of the item, the second is the total number of per item.",
   new AcceptableFormatString(["Test", 0]));
+
+  public ConfigEntry<bool> ChestSignsGroupTitles { get; } = BindEx(cfg, false, """
+    True to show a title above the content list, based on what kind of items the chest contains (e.g. 'Metal' or 'Hides').
+    The groups can be changed in the advanced (yml) config.
+    Players can set their own title by writing it on the sign followed by the content list placeholder.
+    """);
+  public ConfigEntry<string> ChestSignsTitleFormat { get; } = BindEx(cfg, "<b>{0}</b><br><size=60%>{1}</size>",
+    "Format string for chest signs with a title, the first argument is the title, the second is the content list",
+    new AcceptableFormatString(["Test", "Test"]));
+  public ConfigEntry<string> ChestSignsMixedTitle { get; } = BindEx(cfg, "Mixed",
+    "Title for chests whose content doesn't fit one or two groups");
+
+  public ConfigEntry<string> FindSignText { get; } = BindEx(cfg, "find", """
+    Write this on a sign to turn it into a find sign, optionally followed by a colon and a name for the area, e.g. 'find: Kitchen'.
+    Write (part of) an item name on a find sign to highlight the containers with that item.
+    Each container belongs to the closest find sign. Containers without a find sign in range are not searched.
+    Leave empty to disable this feature.
+    """);
+  public ConfigEntry<float> FindSignAreaRange { get; } = BindEx(cfg, 32f,
+    "Max distance between a find sign and the containers belonging to it");
+  public ConfigEntry<float> FindSignSearchRange { get; } = BindEx(cfg, 64f,
+    "The areas of other find signs within this distance are also searched");
+  public ConfigEntry<float> FindSignResultDuration { get; } = BindEx(cfg, 30f,
+    "Time in seconds after which search results are removed from a find sign");
+  public ConfigEntry<string> FindSignEffect { get; } = BindEx(cfg, "fx_Potion_frostresist",
+    "Prefab name of the effect used to highlight containers. Leave empty to only show the text");
+  public ConfigEntry<bool> FindSignTidy { get; } = BindEx(cfg, true, """
+    True to allow players to write 'tidy' on a find sign.
+    After confirmation, stackable items found in several containers of the area are moved to the container which has the most of them.
+    Containers with an auto pickup range of 0 are ignored.
+    """);
 
   public bool AutoStorePickup => Shared.AutoStorePickup?.Value ?? false;
   public int? AutoStorePickupMaxRange => Shared.AutoStorePickupMaxRange?.Value;
@@ -73,6 +104,9 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     return default;
   }
 
+  internal string? GetItemGroup(ItemDrop.ItemData item)
+    => Advanced.Value.ItemGrouping.GetGroup(item.m_dropPrefab?.name ?? "", $"{item.m_shared.m_itemType}");
+
   public YamlConfigEntry<AdvancedConfig> Advanced { get; } = BindYaml<AdvancedConfig>(cfg, static x => x.Reset());
 
   [Flags]
@@ -103,6 +137,47 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
       [PrefabNames.Incinerator] = new(float.NaN, float.NaN, 0.1f, float.NaN, 1.75f, float.NaN)
     };
 
+    [YamlMember(Alias = "ItemGroups", Description = "Groups for chest sign titles. Entries are prefab names, patterns with * or type:<ItemType>.\nExact names take precedence over patterns, patterns over types.")]
+    Dictionary<string, List<string>> ItemGroupsYaml { get; init; } = new()
+    {
+      ["Casts & Moulds"] = ["Mold*", "Armor*Uncooked", "*GoldUncooked", "GenericMoldUncooked", "Staff*Uncooked"],
+      ["Wood"] = ["Wood", "FineWood", "RoundLog", "ElderBark", "YggdrasilWood", "Blackwood", "Frostwood", "BarkaBranch", "Root", "WrithanRoots"],
+      ["Stone"] = ["Stone", "StoneRock", "Flint", "Obsidian", "Crystal", "BlackMarble", "Grausten", "SulfurStone", "Ice"],
+      ["Metal"] = ["Copper*", "Tin", "TinOre", "Bronze*", "Iron*", "Silver", "SilverOre", "BlackMetal*", "Flametal*", "Gold", "GoldOre", "Chain"],
+      ["Fuel"] = ["Coal", "Resin", "Tar", "CharcoalResin", "FrozenFuel", "MemorialCoal"],
+      ["Hides"] = ["*Hide", "*Pelt", "LeatherScraps", "Leatherstraps", "SerpentScale", "BonemawSerpentScale", "WolfHairBundle", "ElakingHairBundle", "Carapace"],
+      ["Cloth"] = ["Flax", "LinenThread", "Jute*", "NornThread"],
+      ["Creature Parts"] = ["BoneFragments", "WitheredBone", "Charred*", "Asksvin*", "AskBladder", "WolfFang", "WolfClaw", "MoleClaws", "Needle", "Feathers", "CelestialFeather",
+        "Chitin", "Mandible", "Bilebag", "HardAntler", "GreydwarfEye", "Ooze", "OozeMork", "Guck", "Bloodbag", "Entrails", "Ectoplasm", "Voidplasm", "BjornPaw",
+        "UndeadBjornRibcage", "BonemawSerpentTooth", "Morgen*", "MooseSinew", "YmirRemains", "QueenBee"],
+      ["Magic"] = ["SurtlingCore", "BlackCore", "MoltenCore", "FrostCore", "ShieldCore", "Eitr", "Sap", "Softtissue", "Wisp", "Thunderstone", "Orb*", "ProustitePowder", "FaderEmber"],
+      ["Components"] = ["BarrelRings", "SharpeningStone", "CandleWick", "MechanicalSpring", "DvergrNeedle", "CeramicPlate", "Hook", "ScytheHandle", "BlobVial", "Fireworks*", "Ironpit"],
+      ["Raw Meat"] = ["*Meat", "NeckTail", "FishRaw", "FishAnglerRaw", "SealBlubber"],
+      ["Seeds"] = ["*Seeds", "FirCone*", "PineCone", "Acorn", "AncientSeed"],
+      ["Ingredients"] = ["Carrot", "Turnip", "Onion", "Barley*", "Oat", "OatFlour", "OatMilk", "Kale", "Mushroom", "MushroomBlue", "MushroomYellow", "MushroomJotunPuffs", "MushroomMagecap",
+        "MushroomSmokePuff", "MushroomBzerker", "Raspberry", "Blueberries", "Cloudberry", "Lingonberry", "Vineberry", "Pukeberries", "Fiddleheadfern", "Dandelion", "Thistle", "Honey", "RoyalJelly", "Poteitr",
+        "GiantBloodSack", "FreezeGland", "ChickenEgg", "VoltureEgg", "FreshSeaweed", "FragrantBundle", "PowderedDragonEgg", "PungentPebbles", "CuredSquirrelHamstring", "Spice*", "GlowWorm", "BreadDough"],
+      ["Meads"] = ["Mead*", "BarleyWine", "BarleyWineBase"],
+      ["Meals"] = ["Cooked*", "*Uncooked", "Feast*", "NeckTailGrilled", "SerpentMeatCooked", "SmokedMooseMeat", "type:Consumable"],
+      ["Fishing"] = ["FishingBait*", "FishingRod", "HelmetFishingHat", "type:Fish"],
+      ["Arrows"] = ["type:Ammo", "type:AmmoNonEquipable", "Catapult_*"],
+      ["Trophies"] = ["type:Trophy"],
+      ["Valuables"] = ["Coins", "AncientCoin", "Amber", "AmberPearl", "Ruby", "SilverNecklace", "Gemstone*", "AncientGemstone*", "CrownJewel"],
+      ["Idols"] = ["Upgrader*"],
+      ["Relics"] = ["CryptKey", "Dvergr*Key*", "HildirKey*", "BloodGoldKey", "DragonEgg", "DragonTear", "YagluthDrop", "GoblinTotem", "QueenDrop", "FaderDrop", "FrozenKingDrop", "Bell*",
+        "Dyrnwyn*", "AxeHead*", "chest_hildir*", "HealthUpgrade_*", "StaminaUpgrade_*", "MorgenHeart", "HatefulBlood"],
+      ["Tools"] = ["Pickaxe*", "KnifeButcher", "Scythe", "Shovel", "Saddle*", "BarberKit", "type:Tool", "type:Torch"],
+      ["Armor"] = ["type:Helmet", "type:Chest", "type:Legs", "type:Shoulder", "type:Utility", "type:Trinket", "type:Shield"],
+      ["Weapons"] = ["type:OneHandedWeapon", "type:TwoHandedWeapon", "type:TwoHandedWeaponLeft", "type:Bow"],
+    };
+
+    [YamlIgnore]
+    public ItemGrouping ItemGrouping
+    {
+      get => field ??= new(ItemGroupsYaml);
+      private set => field = value;
+    }
+
     [YamlIgnore]
     public IReadOnlyDictionary<int, ChestSignOffset> ChestSignOffsets
     {
@@ -110,6 +185,10 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
       private set => field = value;
     }
 
-    internal void Reset() => ChestSignOffsets = default!;
+    internal void Reset()
+    {
+      ChestSignOffsets = default!;
+      ItemGrouping = default!;
+    }
   }
 }

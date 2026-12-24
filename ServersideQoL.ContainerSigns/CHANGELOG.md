@@ -1,3 +1,8 @@
+### Unreleased
+- Added find signs, which highlight the containers holding an item and can consolidate items spread over several containers (`FindSign*` options)
+- Added option `ChestSignsGroupTitles` to show what kind of items a chest contains
+- `ChestSignsContentListNameRest` can show the number of item types which are not listed
+
 ### v2.4.4
 - Fixed config entry values in container sign range prefixes [#387](https://github.com/ArgusMagnus/ValheimServersideQoL/pull/387)
 - Moved default Obliterator sign position a bit for compatibility with [ObliteratorOfPotential](https://valheim.hexium.gg/mods/ArgusMagnus/ServersideQoL_ObliteratorOfPotential) and [Player](https://valheim.hexium.gg/mods/ArgusMagnus/ServersideQoL_Player)

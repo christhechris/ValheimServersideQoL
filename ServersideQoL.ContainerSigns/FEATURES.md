@@ -1,3 +1,5 @@
 - Automatically put signs on chests
 - Show container content on those signs
 - Configure chests for other ServersideQoL mods via those signs (e.g. auto-store pickup range or auto-smelter-feeding range)
+- Optionally show what kind of items a chest contains (e.g. 'Metal' or 'Hides')
+- Find signs: write an item name on a sign to highlight the containers holding it, or `tidy` to consolidate items spread over several containers

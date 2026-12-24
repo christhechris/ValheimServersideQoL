@@ -38,6 +38,8 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
 
   static readonly ServerVar<bool> __connectToChest = ContainerSignsPlugin.RegisterServerVar<bool>("ConnectToChest");
 
+  internal bool IsConnectedToContainer(ServersideQoLZDO sign) => _chestsBySigns.ContainsKey(sign);
+
   protected override void Initialize()
   {
     foreach (var zdo in _chestsBySigns.Keys)
@@ -97,7 +99,9 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
       }
     }
 
-    _contentListRegex2 = new(Regex.Escape(Config.Instance.ChestSignsContentListPlaceholder.Value));
+    // Always accept the default placeholder, so existing signs keep working if it is changed
+    _contentListRegex2 = new(string.Join("|", ((IEnumerable<string>)[Config.Instance.ChestSignsContentListPlaceholder.Value, Config.DefaultPlaceholderString])
+      .Where(static x => !string.IsNullOrEmpty(x)).Distinct().Select(Regex.Escape)));
     _chestDataRevisions.Clear();
     Instance<ContainerRegistryProcessor>().ContainerChanged -= OnContainerChanged;
     Instance<ContainerRegistryProcessor>().ContainerChanged += OnContainerChanged;
@@ -315,8 +319,20 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
             .Append((Config.Instance.ChestSignsContentListNameRest.Value, list.Skip(Config.Instance.ChestSignsContentListMaxCount.Value - 1).Sum(static x => x.Count)));
         }
 
+        var hiddenKinds = list.Count - Config.Instance.ChestSignsContentListMaxCount.Value + 1;
         var listStr = string.Join(Config.Instance.ChestSignsContentListSeparator.Value, items
-            .Select(x => string.Format(Config.Instance.ChestSignsContentListEntryFormat.Value, x.Name, x.Count)));
+            .Select((x, i) => hiddenKinds > 1 && i == Config.Instance.ChestSignsContentListMaxCount.Value - 1 && x.Name.Contains("{0}") ?
+              x.Name.Replace("{0}", Invariant($"{hiddenKinds}")) :
+              string.Format(Config.Instance.ChestSignsContentListEntryFormat.Value, x.Name, x.Count)));
+
+        if (Config.Instance.ChestSignsGroupTitles.Value)
+        {
+          // A title written by a player takes precedence (only the layout is applied) and a single kind of item needs no title
+          var title = HasCustomText(newText) ? "" : list.Count < 2 ? null :
+            ItemGrouping.GetTitle([.. inventory.Items.Select(Config.Instance.GetItemGroup)], Config.Instance.ChestSignsMixedTitle.Value);
+          if (title is not null)
+            listStr = string.Format(Config.Instance.ChestSignsTitleFormat.Value, title, listStr);
+        }
 
         return $"{ContentListStart}{listStr}{ContentListEnd}";
       }
@@ -343,6 +359,18 @@ public sealed class ContainerAndSignProcessor : Processor<ContainerAndSignProces
       Logger.DevLog($"Unexpected ZDO ({prefabInfo.PrefabInfo.PrefabName})");
       return ProcessResult.UnregisterProcessor;
     }
+  }
+
+  /// <summary>
+  /// True if the text contains anything besides the content list and range settings
+  /// </summary>
+  bool HasCustomText(string text)
+  {
+    text = _contentListRegex.Replace(text, "");
+    text = _contentListRegex2.Replace(text, "");
+    foreach (var regex in (IEnumerable<Regex?>)[_chestAutoStorePickupRangeRegex, _chestAutoProcessFeedRangeRegex, _chestTameAssistFeedRangeRegex])
+      text = regex?.Replace(text, "") ?? text;
+    return !string.IsNullOrWhiteSpace(Regex.Replace(text, "<[^>]*>", ""));
   }
 
   void OnChestDestroyed(ServersideQoLZDO zdo)
