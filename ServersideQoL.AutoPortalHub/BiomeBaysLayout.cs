@@ -18,6 +18,11 @@ sealed class BiomeBaysLayout
     public List<Placement> LabelItems { get; } = [];
     /// <summary>Positions for lights at the back wall</summary>
     public List<Placement> Lights { get; } = [];
+    /// <summary>Center of the back wall at floor level, facing the entrance. Not available if there are portals at the back wall</summary>
+    public Placement? BackWall { get; set; }
+    /// <summary>Positions in the middle of the floor, one for every two rows of portals</summary>
+    public List<Placement> Centers { get; } = [];
+    public int Depth { get; set; } = 1;
   }
 
   const int HallRegion = -1;
@@ -25,6 +30,8 @@ sealed class BiomeBaysLayout
   const float TileSize = 4f;
   const float WallPieceHeight = 2f;
   const float WallBaseHeight = 0.25f;
+  /// <summary>Height of the surface of the floor</summary>
+  const float FloorHeight = 0.25f;
   const float CeilingHeight = 6.5f;
   const float BrazierHeight = 4.5f;
   const int WallRows = 3;
@@ -143,6 +150,8 @@ sealed class BiomeBaysLayout
     for (int i = 0; i < portalCount; i++)
       bay.Portals.Add(new(new((i - (portalCount - 1) / 2f) * TileSize, 0, side * (backWall - PortalWallDistance)), rotation));
 
+    bay.Centers.Add(new(new(0, FloorHeight, side * 1.5f * TileSize), rotation));
+
     // There is only enough space next to a single portal
     if (portalCount is 1)
     {
@@ -161,11 +170,19 @@ sealed class BiomeBaysLayout
     var right = left + BayWidth * TileSize;
     var centerX = (left + right) / 2;
 
+    var rotation = side > 0 ? 180 : 0;
+    var bay = CreateBay(centerX, side);
+    bay.Depth = depth;
+    bay.BackWall = new(new(centerX, FloorHeight, side * (1 + depth) * TileSize), rotation);
+
     // One brazier for every two rows
     for (int d = 0; d < depth; d += 2)
-      BayBraziers.Add(new(centerX, BrazierHeight, side * (d + 1 < depth ? d + 2 : d + 1.5f) * TileSize));
+    {
+      var z = side * (d + 1 < depth ? d + 2 : d + 1.5f) * TileSize;
+      BayBraziers.Add(new(centerX, BrazierHeight, z));
+      bay.Centers.Add(new(new(centerX, FloorHeight, z), rotation));
+    }
 
-    var bay = CreateBay(centerX, side);
     for (int i = 0; i < portalCount; i++)
     {
       var z = side * (i / 2 + 1.5f) * TileSize;
@@ -174,7 +191,7 @@ sealed class BiomeBaysLayout
         : new(new(right - PortalWallDistance, 0, z), 270));
     }
 
-    bay.Lights.Add(new(new(centerX, 0, side * ((1 + depth) * TileSize - LightWallDistance)), side > 0 ? 180 : 0));
+    bay.Lights.Add(new(new(centerX, 0, side * ((1 + depth) * TileSize - LightWallDistance)), rotation));
     return bay;
   }
 

@@ -28,6 +28,12 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     {nameof(HubLighting.Minimal)}: Only a few hanging braziers.
     {nameof(HubLighting.None)}: No lights, except for the portals themselves.
     """, AcceptableEnum<HubLighting>.Default);
+  public ConfigEntry<HubDecorations> Decorations { get; } = BindEx(cfg, HubDecorations.None, $"""
+    Decorations matching the biome in each bay. Only applies to the layout {nameof(HubLayout.BiomeBays)}.
+    {nameof(HubDecorations.None)}: No decorations.
+    {nameof(HubDecorations.Light)}: Rugs and banners.
+    {nameof(HubDecorations.Full)}: Additional objects at the back wall of the bays.
+    """, AcceptableEnum<HubDecorations>.Default);
   public ConfigEntry<bool> PortalTorches { get; } = BindEx(cfg, true,
     "True to place torches behind each portal in the portal hub. The combination of torches is unique to each portal");
 
@@ -57,6 +63,21 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     None
   }
 
+  public enum HubDecorations
+  {
+    None,
+    Light,
+    Full
+  }
+
+  public enum DecorationPosition
+  {
+    /// <summary>In the middle of the floor, repeated for every two rows of portals</summary>
+    Center,
+    /// <summary>Relative to the center of the back wall. Not used in the main bay, which has portals there</summary>
+    BackWall
+  }
+
   public sealed class AdvancedConfig
   {
     public float SignVerticalOffset { get; init; } = 2;
@@ -75,27 +96,98 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     /// <summary>Height of the item stands above the portals, 0 or less to disable</summary>
     public float ItemVerticalOffset { get; init; } = 4.6f;
 
-    public BayTheme MainBay { get; init; } = new() { Name = "Main", Item = "AxeIron", Color = "#FFFFFF", Light = "piece_groundtorch_wood", LightHeight = 0.9f };
+    public BayTheme MainBay { get; init; } = new() { Name = "Main", Item = "AxeIron", Color = "#FFFFFF", Light = "piece_groundtorch_wood", LightHeight = 0.9f, Decorations =
+      [
+        new() { Prefab = "jute_carpet", Position = DecorationPosition.Center, Z = 0.75f }
+      ] };
 
     /// <summary>Tags are matched in order, before the biome is considered</summary>
     public List<SpecialBay> SpecialBays { get; init; } =
     [
-      new() { Name = "Merchants", Tags = ["@*", "Haldor*", "Hildir*", "Bog Witch*", "BogWitch*"], Item = "Coins", Color = "#FFE566", Light = "piece_dvergr_lantern_pole", LightHeight = 3.2f },
-      new() { Name = "Routes", Tags = ["+*"], Item = "Torch", Color = "#FFFFFF", Light = "piece_groundtorch_wood", LightHeight = 0.9f },
-      new() { Name = "Mining", Tags = ["#*"], Item = "PickaxeIron", Color = "#FFC79A", Light = "piece_brazierfloor01", LightHeight = 1.3f }
+      new() { Name = "Merchants", Tags = ["@*", "Haldor*", "Hildir*", "Bog Witch*", "BogWitch*"], Item = "Coins", Color = "#FFE566", Light = "piece_dvergr_lantern_pole", LightHeight = 3.2f, Decorations =
+        [
+          new() { Prefab = "jute_carpet", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner10", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "piece_chest_treasure", Position = DecorationPosition.BackWall, X = -1.9f, Z = 0.95f, Full = true },
+          new() { Prefab = "treasure_stack", Position = DecorationPosition.BackWall, X = 1.6f, Z = 0.95f, Full = true }
+        ] },
+      new() { Name = "Routes", Tags = ["+*"], Item = "Torch", Color = "#FFFFFF", Light = "piece_groundtorch_wood", LightHeight = 0.9f, Decorations =
+        [
+          new() { Prefab = "rug_straw", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner03", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "darkwood_raven", Position = DecorationPosition.BackWall, Y = 3.8f, Z = 0.25f, Full = true }
+        ] },
+      new() { Name = "Mining", Tags = ["#*"], Item = "PickaxeIron", Color = "#FFC79A", Light = "piece_brazierfloor01", LightHeight = 1.3f, Decorations =
+        [
+          new() { Prefab = "piece_banner01", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "coal_pile", Position = DecorationPosition.BackWall, X = -1.6f, Y = 0.1f, Z = 0.95f, Full = true },
+          new() { Prefab = "bar_iron_stack", Position = DecorationPosition.BackWall, X = 1.3f, Z = 0.95f, Full = true },
+          new() { Prefab = "bar_copper_stack", Position = DecorationPosition.BackWall, X = 2, Z = 0.95f, Full = true }
+        ] }
     ];
 
     public List<BiomeBay> BiomeBays { get; init; } =
     [
-      new() { Biome = nameof(Heightmap.Biome.Meadows), Item = "AxeFlint", Color = "#C8FF9A", Light = "piece_groundtorch_wood", LightHeight = 0.9f },
-      new() { Biome = nameof(Heightmap.Biome.BlackForest), Item = "SwordBronze", Color = "#9AE6B4", Light = "piece_jackoturnip", LightHeight = 0.25f },
-      new() { Biome = nameof(Heightmap.Biome.Swamp), Item = "SwordIron", Color = "#E6D08A", Light = "piece_groundtorch_green", LightHeight = 0.9f },
-      new() { Biome = nameof(Heightmap.Biome.Mountain), Item = "SwordSilver", Color = "#E8F6FF", Light = "piece_brazierfloor02", LightHeight = 1.3f },
-      new() { Biome = nameof(Heightmap.Biome.Plains), Item = "SwordBlackmetal", Color = "#FFE27A", Light = "piece_brazierfloor01", LightHeight = 1.3f },
-      new() { Biome = nameof(Heightmap.Biome.Mistlands), Item = "SwordMistwalker", Color = "#D9BFFF", Light = "piece_dvergr_lantern_pole", LightHeight = 3.2f },
-      new() { Biome = nameof(Heightmap.Biome.AshLands), Item = "SwordNiedhogg", Color = "#FFA78F", Light = "piece_Lavalantern", LightHeight = 0.25f },
-      new() { Biome = nameof(Heightmap.Biome.DeepNorth), Item = "SwordGold", Color = "#BFF0FF", Light = "piece_groundtorch_blue", LightHeight = 0.9f },
-      new() { Biome = nameof(Heightmap.Biome.Ocean), Item = "KnifeChitin", Color = "#9CC8FF", Light = "piece_FairylightGarland", LightHeight = 3 }
+      new() { Biome = nameof(Heightmap.Biome.Meadows), Item = "AxeFlint", Color = "#C8FF9A", Light = "piece_groundtorch_wood", LightHeight = 0.9f, Decorations =
+        [
+          new() { Prefab = "rug_deer", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner05", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "piece_CelebrationGarland", Position = DecorationPosition.BackWall, Y = 5.3f, Z = 0.45f, Full = true },
+          new() { Prefab = "flint_pile", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.1f, Z = 0.95f, Mirror = true, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.BlackForest), Item = "SwordBronze", Color = "#9AE6B4", Light = "piece_jackoturnip", LightHeight = 0.25f, Decorations =
+        [
+          new() { Prefab = "rug_Bjorn", Position = DecorationPosition.Center, MinDepth = 2 },
+          new() { Prefab = "piece_banner02", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "placeable_bigrock_01", Position = DecorationPosition.BackWall, X = -1.6f, Y = 0.1f, Z = 0.95f, Full = true },
+          new() { Prefab = "placeable_bigrock_02", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.1f, Z = 0.95f, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.Swamp), Item = "SwordIron", Color = "#E6D08A", Light = "piece_groundtorch_green", LightHeight = 0.9f, Decorations =
+        [
+          new() { Prefab = "rug_straw", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner01", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "skull_pile", Position = DecorationPosition.BackWall, X = -1.6f, Y = 0.1f, Z = 0.95f, Full = true },
+          new() { Prefab = "bone_stack", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.1f, Z = 0.95f, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.Mountain), Item = "SwordSilver", Color = "#E8F6FF", Light = "piece_brazierfloor02", LightHeight = 1.3f, Decorations =
+        [
+          new() { Prefab = "rug_wolf", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner11", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "darkwood_wolf", Position = DecorationPosition.BackWall, Y = 3.8f, Z = 0.25f, Full = true },
+          new() { Prefab = "piece_icecube", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.1f, Z = 0.95f, Mirror = true, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.Plains), Item = "SwordBlackmetal", Color = "#FFE27A", Light = "piece_brazierfloor01", LightHeight = 1.3f, Decorations =
+        [
+          new() { Prefab = "rug_fur", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner08", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "bar_blackmetal_stack", Position = DecorationPosition.BackWall, X = 1.6f, Z = 0.95f, Mirror = true, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.Mistlands), Item = "SwordMistwalker", Color = "#D9BFFF", Light = "piece_dvergr_lantern_pole", LightHeight = 3.2f, Decorations =
+        [
+          new() { Prefab = "jute_carpet_blue", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner09", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "blackmarble_head01", Position = DecorationPosition.BackWall, X = -1.6f, Y = 0.5f, Z = 0.95f, Full = true },
+          new() { Prefab = "blackmarble_head02", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.5f, Z = 0.95f, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.AshLands), Item = "SwordNiedhogg", Color = "#FFA78F", Light = "piece_Lavalantern", LightHeight = 0.25f, Decorations =
+        [
+          new() { Prefab = "rug_asksvin", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner04", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "Piece_flametal_pillar", Position = DecorationPosition.BackWall, X = 1.6f, Z = 0.95f, Mirror = true, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.DeepNorth), Item = "SwordGold", Color = "#BFF0FF", Light = "piece_groundtorch_blue", LightHeight = 0.9f, Decorations =
+        [
+          new() { Prefab = "rug_moose", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner07", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "piece_icecube", Position = DecorationPosition.BackWall, X = 1.6f, Y = 0.1f, Z = 0.95f, Mirror = true, Full = true }
+        ] },
+      new() { Biome = nameof(Heightmap.Biome.Ocean), Item = "KnifeChitin", Color = "#9CC8FF", Light = "piece_FairylightGarland", LightHeight = 3, Decorations =
+        [
+          new() { Prefab = "rug_seal", Position = DecorationPosition.Center },
+          new() { Prefab = "piece_banner06", Position = DecorationPosition.BackWall, X = 1.7f, Y = 5.3f, Z = 0.35f, Rotation = 90, Mirror = true },
+          new() { Prefab = "wood_dragon1", Position = DecorationPosition.BackWall, Y = 3.8f, Z = 0.25f, Full = true },
+          new() { Prefab = "piece_chest_treasure", Position = DecorationPosition.BackWall, X = 1.6f, Z = 0.95f, Mirror = true, Full = true }
+        ] }
     ];
   }
 
@@ -109,6 +201,27 @@ public sealed class Config(ConfigFile cfg, Logger logger) : ConfigBase<Config>(c
     /// <summary>Prefab name of the light used for <see cref="HubLighting.BiomeThemed"/></summary>
     public string Light { get; init; } = "";
     public float LightHeight { get; init; }
+    public List<Decoration> Decorations { get; init; } = [];
+  }
+
+  public sealed class Decoration
+  {
+    /// <summary>Prefab name, only building pieces are supported</summary>
+    public string Prefab { get; init; } = "";
+    public DecorationPosition Position { get; init; }
+    /// <summary>Distance in meters to the side</summary>
+    public float X { get; init; }
+    /// <summary>Height in meters above the floor</summary>
+    public float Y { get; init; }
+    /// <summary>Distance in meters towards the entrance</summary>
+    public float Z { get; init; }
+    public float Rotation { get; init; }
+    /// <summary>True to place a second one on the other side</summary>
+    public bool Mirror { get; init; }
+    /// <summary>True to only place it if <see cref="Config.Decorations"/> is <see cref="HubDecorations.Full"/></summary>
+    public bool Full { get; init; }
+    /// <summary>Only placed in bays with at least this many rows of portals</summary>
+    public int MinDepth { get; init; } = 1;
   }
 
   public sealed class SpecialBay : BayTheme

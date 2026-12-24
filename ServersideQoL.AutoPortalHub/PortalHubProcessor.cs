@@ -23,9 +23,11 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
   string? _lastBaysKey;
   Config.HubLayout _layout;
   Config.HubLighting _lighting;
+  Config.HubDecorations _decorations;
   readonly Dictionary<ServersideQoLZDO, string> _bayLabels = [];
   /// <summary>Prefabs of the themed lights currently placed in the bays</summary>
   readonly HashSet<int> _placedLights = [];
+  readonly HashSet<int> _placedDecorations = [];
   Regex? _includeRegex;
   Regex? _excludeRegex;
 
@@ -46,9 +48,10 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
     var changed = _hubEnabled != Config.Instance.Enabled.Value;
     _hubEnabled = Config.Instance.Enabled.Value;
     _layout = Config.Instance.Layout.Value;
-    if (_lighting != Config.Instance.Lighting.Value)
+    if (_lighting != Config.Instance.Lighting.Value || _decorations != Config.Instance.Decorations.Value)
     {
       _lighting = Config.Instance.Lighting.Value;
+      _decorations = Config.Instance.Decorations.Value;
       _lastHubWidth = 0;
       _lastBaysKey = null;
     }
@@ -385,7 +388,7 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
     if (key == _lastBaysKey && !_placedLights.Contains(Prefabs.HangingBrazier))
     {
       var objects = PlacedObjects
-          .Where(x => x.ZDO.GetPrefab() is var prefab && (prefab == Prefabs.PortalWood || prefab == Prefabs.Portal || prefab == Prefabs.Sign || prefab == __itemStandPrefab || _torchPrefabs.Contains(prefab) || _placedLights.Contains(prefab)))
+          .Where(x => x.ZDO.GetPrefab() is var prefab && (prefab == Prefabs.PortalWood || prefab == Prefabs.Portal || prefab == Prefabs.Sign || prefab == __itemStandPrefab || _torchPrefabs.Contains(prefab) || _placedLights.Contains(prefab) || _placedDecorations.Contains(prefab)))
           .ToList();
       foreach (var zdo in objects)
         DestroyObject(zdo);
@@ -420,16 +423,19 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
       Bay: new BayContent(cfg.MainBay.Name, cfg.MainBay, [.. mainPortals.Skip(layout.MainBays.Take(i).Sum(static x => x.Portals.Count)).Take(x.Portals.Count)]),
       Layout: x));
     _placedLights.Clear();
+    _placedDecorations.Clear();
     foreach (var (bay, bayLayout) in bays.Zip(layout.Bays, static (x, y) => (x, y)).Concat(mainBays))
     {
       PlaceLabel(bay.Name, bay.Theme.Color, bayLayout.Label, cfg);
 
-      if (_lighting is Config.HubLighting.BiomeThemed && GetLight(bay.Theme.Light) is not 0 and var light)
+      if (_lighting is Config.HubLighting.BiomeThemed && GetPiece(bay.Theme.Light) is not 0 and var light)
       {
         _placedLights.Add(light);
         foreach (var slot in bayLayout.Lights)
           PlaceLight(_offset + slot.Position with { y = bay.Theme.LightHeight }, light, slot.Rotation);
       }
+
+      PlaceDecorations(bay.Theme, bayLayout);
 
       var item = GetDisplayItem(bay.Theme.Item);
       foreach (var stand in bayLayout.LabelItems)
@@ -539,15 +545,53 @@ public sealed class PortalHubProcessor : Processor<PortalHubProcessor.PrefabInfo
   }
 
   /// <returns>Hash of the prefab or 0 if it can't be placed</returns>
-  int GetLight(string name)
+  int GetPiece(string name)
   {
     if (string.IsNullOrEmpty(name))
       return 0;
     var hash = name.GetStableHashCode();
     if (ZNetScene.instance.GetPrefab(hash) is { } prefab && prefab.GetComponent<Piece>() is not null && prefab.GetComponent<WearNTear>() is not null)
       return hash;
-    Logger.LogWarning($"Light {name} does not exist or can't be placed");
+    Logger.LogWarning($"Piece {name} does not exist or can't be placed");
     return 0;
+  }
+
+  void PlaceDecorations(Config.BayTheme theme, BiomeBaysLayout.Bay layout)
+  {
+    if (_decorations is Config.HubDecorations.None)
+      return;
+
+    foreach (var decoration in theme.Decorations)
+    {
+      if ((decoration.Full && _decorations is not Config.HubDecorations.Full) || layout.Depth < decoration.MinDepth)
+        continue;
+
+      IEnumerable<BiomeBaysLayout.Placement> anchors = layout.Centers;
+      if (decoration.Position is Config.DecorationPosition.BackWall)
+      {
+        // Pieces mounted high in the center would collide with the hanging braziers
+        if (layout.BackWall is not { } backWall || (_lighting is Config.HubLighting.Braziers && decoration is { X: 0, Y: > 2, Mirror: false }))
+          continue;
+        anchors = [backWall];
+      }
+
+      if (GetPiece(decoration.Prefab) is not (not 0 and var prefab))
+        continue;
+
+      _placedDecorations.Add(prefab);
+      foreach (var anchor in anchors)
+      {
+        Place(anchor, decoration, prefab, 1);
+        if (decoration.Mirror)
+          Place(anchor, decoration, prefab, -1);
+      }
+    }
+
+    void Place(BiomeBaysLayout.Placement anchor, Config.Decoration decoration, int prefab, int side)
+    {
+      var offset = Quaternion.Euler(0, anchor.Rotation, 0) * new Vector3(side * decoration.X, decoration.Y, decoration.Z);
+      PlacePiece(_offset + anchor.Position + offset, prefab, anchor.Rotation + side * decoration.Rotation);
+    }
   }
 
   void PlaceItemStand(Vector3 pos, float rot, int item)
